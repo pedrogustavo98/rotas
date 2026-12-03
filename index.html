@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ff5a1f">
+<title>Rota de Entregas</title>
+<style>
+/* Ferramenta de entregador: telefone primeiro, alvos grandes, laranja de app de entrega */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#121212);--card:light-dark(#fff,#1e1e1e);--ink:light-dark(#151515,#f2f2f2);--mut:light-dark(#666,#a5a5a5);--line:light-dark(#e3e3e0,#2e2e2e);--ac:#ff5a1f;--ok:#14a05a;--warn:#e0a100}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip;padding-bottom:90px}
+header{position:sticky;top:0;z-index:5;background:var(--ac);color:#fff;padding:10px 14px}
+header h1{margin:0;font-size:19px}
+.loc{font-size:13px;opacity:.95}
+.stats{display:flex;gap:8px;margin-top:8px}
+.stats div{flex:1;background:rgba(0,0,0,.18);border-radius:10px;padding:6px 8px;text-align:center}
+.stats b{display:block;font-size:20px;line-height:1.1}
+.stats span{font-size:12px}
+main{padding:12px;max-width:720px;margin:0 auto}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);z-index:6}
+.tabs button{flex:1;height:64px;border:0;background:none;color:var(--mut);font-size:16px;font-weight:600}
+.tabs button.on{color:var(--ac);box-shadow:inset 0 3px 0 var(--ac)}
+button,.btn{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.pri{background:var(--ac);color:#fff;border-color:var(--ac);font-weight:700}
+.waze{background:#33ccff;color:#003049;border-color:#33ccff;font-weight:700}
+.okb{background:var(--ok);color:#fff;border-color:var(--ok)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1}
+#reader{width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:220px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+input,select{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.stop{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px}
+.id{background:var(--ink);color:var(--bg);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:26px;height:64px}
+.id small{font-size:11px;font-weight:600;opacity:.8}
+.multi .id{background:var(--ac);color:#fff}
+.done{opacity:.55}.done .id{background:var(--ok);color:#fff}
+.addr{font-weight:700}
+.sub{font-size:13px;color:var(--mut)}
+.badge{display:inline-block;background:var(--ac);color:#fff;border-radius:99px;padding:1px 9px;font-size:13px;font-weight:700}
+.badge.w{background:var(--warn);color:#222}
+.codes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.code{font:13px ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;overflow-wrap:anywhere}
+.filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.filters button{flex:none;border-radius:99px}
+.filters button.on{background:var(--ink);color:var(--bg)}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:none;align-items:flex-end}
+#sheet.open{display:flex}
+#sheet .in{background:var(--card);width:100%;max-width:720px;margin:0 auto;border-radius:18px 18px 0 0;padding:16px;max-height:92vh;overflow:auto}
+#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;z-index:20;display:none;max-width:90vw;text-align:center}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rota de Entregas</h1>
+  <div class="loc" id="loc">Obtendo sua localização…</div>
+  <div class="stats">
+    <div><b id="sPk">0</b><span>pacotes</span></div>
+    <div><b id="sSt">0</b><span>endereços</span></div>
+    <div><b id="sMu">0</b><span>c/ 2+ pacotes</span></div>
+    <div><b id="sDn">0</b><span>entregues</span></div>
+  </div>
+</header>
+
+<main>
+  <section id="vScan">
+    <div class="card hide" id="lastBox"></div>
+    <div id="reader"></div>
+    <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0;font-size:14px"><input type="checkbox" id="ocrOn" checked style="width:22px;min-height:22px"> Ler o endereço ao bipar (enquadre a etiqueta inteira)</label>
+    <div class="row" style="margin-top:8px">
+      <button class="pri" id="bCam">Ligar câmera</button>
+      <button id="bLoc">Atualizar localização</button>
+    </div>
+    <label class="btn pri" style="margin-top:8px;width:100%" for="photo">Foto da etiqueta (lê código + endereço)</label>
+    <label class="btn" style="margin-top:8px;width:100%" for="photos">Enviar fotos da galeria (várias de uma vez)</label>
+    <input type="file" id="photos" accept="image/*" multiple class="hide">
+    <div class="sub" id="ocrMsg" style="margin-top:6px"></div>
+    <div class="card">
+      <div class="addr">Importar lista do app de entregas</div>
+      <div class="sub">Tire prints da lista de paradas (pode repetir trechos entre um print e outro) ou cole os endereços, um por linha.</div>
+      <label for="impCity">Cidade/UF para endereços sem CEP</label>
+      <input id="impCity" placeholder="Ex.: Carapicuíba/SP">
+      <label class="btn pri" style="margin-top:10px;width:100%" for="impShots">Enviar prints da lista</label>
+      <input type="file" id="impShots" accept="image/*" multiple class="hide">
+      <label for="impTxt">Ou cole a lista</label>
+      <textarea id="impTxt" rows="4" style="width:100%;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink)" placeholder="Rua das Araras 100&#10;Estrada Domingos Marucci 640, Cruz das Almas, CEP 18147310"></textarea>
+      <button style="width:100%;margin-top:8px" id="impGo">Importar texto</button>
+      <div class="sub" id="impMsg" style="margin-top:6px"></div>
+    </div>
+    <input type="file" id="photo" accept="image/*" capture="environment" class="hide">
+    <div class="card hide" id="secWarn"><div class="addr">Câmera ao vivo bloqueada</div><div class="sub">Esta página não está em https, e o navegador só libera a câmera assim. Use "Tirar foto da etiqueta" ou abra o app por um link https.</div></div>
+    <div class="card">
+      <label for="manual">Digitar código manualmente</label>
+      <div class="row"><input id="manual" placeholder="Ex.: BR2412345678X"><button style="flex:0 0 auto" id="bManual">Adicionar</button></div>
+    </div>
+    <div class="card" id="pendBox"></div>
+  </section>
+
+  <section id="vRoute" class="hide">
+    <div class="card">
+      <div id="startInfo" class="sub"></div>
+      <div class="row" style="margin-top:8px"><input id="startTxt" placeholder="Onde estou: CEP ou rua, nº, cidade"><button style="flex:0 0 auto" id="bStart">Usar</button></div>
+    </div>
+    <div class="row">
+      <button class="pri" id="bRoute">Recalcular pelo GPS</button>
+      <button id="bRenum">Renumerar pela rota</button>
+    </div>
+    <div class="filters" style="margin-top:10px" id="filters">
+      <button data-f="all" class="on">Todas</button>
+      <button data-f="multi">Mais de 1 pacote</button>
+      <button data-f="open">A entregar</button>
+      <button data-f="done">Entregues</button>
+    </div>
+    <div id="list"></div>
+    <div class="row" style="margin-top:20px">
+      <button id="bCopy">Copiar lista</button>
+      <button id="bReset">Novo dia (apagar tudo)</button>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button class="on" data-v="vScan">Bipar</button>
+  <button data-v="vRoute">Rota</button>
+</nav>
+
+<div id="sheet"><div class="in">
+  <div class="sub">Pacote bipado</div>
+  <div class="addr" id="shCode" style="font-family:ui-monospace,monospace;overflow-wrap:anywhere"></div>
+  <div id="shSame"></div>
+  <label for="shPick">Ou escolha um endereço já cadastrado</label>
+  <select id="shPick"></select>
+  <div id="shNew">
+    <div class="grid">
+      <div><label for="fCep">CEP</label><input id="fCep" inputmode="numeric" placeholder="00000-000"></div>
+      <div><label for="fNum">Número</label><input id="fNum" inputmode="numeric"></div>
+    </div>
+    <label for="fRua">Rua</label><input id="fRua">
+    <div class="grid">
+      <div><label for="fBai">Bairro</label><input id="fBai"></div>
+      <div><label for="fCid">Cidade/UF</label><input id="fCid" placeholder="Jandira/SP"></div>
+    </div>
+  </div>
+  <label for="fComp">Complemento (apto, bloco, referência)</label><input id="fComp">
+  <div class="row" style="margin-top:14px">
+    <button id="shLater">Depois</button>
+    <button id="shDel">Remover</button>
+    <button class="pri" id="shSave">Salvar</button>
+  </div>
+</div></div>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/^(rua|r|avenida|av|travessa|tv|estrada|estr|est|alameda|al|praca|pca|rodovia|rod)\.?\s+/,'').replace(/[^a-z0-9]/g,'');
+
+let S={stops:[],pkgs:[],order:[],nextId:1,me:null,lastStop:null};
+try{const d=JSON.parse(localStorage.getItem('rotaEntregas'));if(d)S=Object.assign(S,d)}catch(e){}
+const save=()=>{try{localStorage.setItem('rotaEntregas',JSON.stringify(S))}catch(e){}};
+
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2200)}
+function beep(ok=true){try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=ok?1200:300;o.connect(g);g.connect(a.destination);g.gain.value=.15;o.start();o.stop(a.currentTime+.12)}catch(e){}if(navigator.vibrate)navigator.vibrate(ok?80:[60,60,60])}
+
+const stopById=id=>S.stops.find(s=>s.id===id);
+const pkgsOf=id=>S.pkgs.filter(p=>p.stopId===id);
+const addrStr=s=>`${s.rua}, ${s.numero}${s.bairro?' - '+s.bairro:''}, ${s.cidade}`;
+
+/* ---------- Localização ---------- */
+const mins=t=>Math.round((Date.now()-t)/60000);
+function showStart(){
+  const el=$('#startInfo');if(!el)return;
+  if(!S.me){el.innerHTML='<b style="color:var(--warn)">Sem ponto de partida.</b> A rota está começando pelo 1º endereço. Libere o GPS ou digite onde você está.';return}
+  const age=mins(S.me.t);
+  el.innerHTML=S.me.manual?`Partida: <b>${esc(S.me.label)}</b> (digitado)`
+    :`Partida: <b>sua localização (GPS)</b> ${age<1?'agora':'há '+age+' min'}${age>10?' <b style="color:var(--warn)">· desatualizada</b>':''}`;
+}
+function getLoc(cb){
+  const fail=msg=>{$('#loc').textContent=msg;showStart();if(!S.me||!S.me.manual)toast(msg+'. Digite o ponto de partida na aba Rota.');cb&&cb()};
+  if(!navigator.geolocation)return fail('GPS indisponível neste navegador');
+  $('#loc').textContent='Obtendo sua localização…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    S.me={lat:p.coords.latitude,lon:p.coords.longitude,t:Date.now()};save();
+    $('#loc').textContent=`Você está aqui: ${S.me.lat.toFixed(5)}, ${S.me.lon.toFixed(5)} (±${Math.round(p.coords.accuracy)} m)`;
+    showStart();cb&&cb();
+  },e=>fail('Não consegui sua localização: '+(e.code===1?'permissão negada':'sinal fraco')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+}
+/* GPS contínuo: mantém a posição atualizada enquanto o app está aberto */
+if(navigator.geolocation)try{navigator.geolocation.watchPosition(p=>{if(S.me&&S.me.manual)return;S.me={lat:p.coords.latitude,lon:p.coords.longitude,t:Date.now()};save();showStart()},()=>{},{enableHighAccuracy:true,maximumAge:20000})}catch(e){}
+async function setStartText(){
+  const q=$('#startTxt').value.trim();if(!q)return;
+  let txt=q,d=q.replace(/\D/g,'');
+  if(/^\d{8}$/.test(d)&&d.length===q.replace(/[\s-]/g,'').length){const v=await viaCep(d);if(!v)return toast('CEP não encontrado');txt=`${v.logradouro}, ${v.localidade}, ${v.uf}`}
+  toast('Buscando ponto de partida…');
+  try{const r=await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q='+encodeURIComponent(txt))).json();
+    if(!r[0])return toast('Endereço não encontrado. Tente rua, número e cidade.');
+    S.me={lat:+r[0].lat,lon:+r[0].lon,t:Date.now(),manual:true,label:q};save();showStart();route();
+  }catch(e){toast('Sem conexão para buscar o endereço')}
+}
+
+/* ---------- Leitor ---------- */
+let reader=null,camOn=false,busy=false;
+async function toggleCam(){
+  if(typeof Html5Qrcode==='undefined'){toast('Leitor não carregou: verifique a internet');return}
+  if(camOn){await reader.stop().catch(()=>{});camOn=false;$('#bCam').textContent='Ligar câmera';return}
+  reader=reader||new Html5Qrcode('reader',{experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});
+  try{
+    await reader.start({facingMode:'environment'},{fps:12,videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}},qrbox:(w,h)=>({width:Math.min(w*.9,340),height:Math.min(h*.6,180)})},onScan,()=>{});
+    camOn=true;$('#bCam').textContent='Desligar câmera';
+  }catch(e){
+    const m=String(e&&(e.name||e.message||e));
+    if(!window.isSecureContext)$('#secWarn').classList.remove('hide');
+    toast(/NotAllowed|Permission/i.test(m)?'Permissão negada: libere a câmera no cadeado da barra de endereço':/NotFound/i.test(m)?'Nenhuma câmera encontrada':'Câmera bloqueada: use "Tirar foto da etiqueta"');
+  }
+}
+/* ---------- Leitura do endereço na foto (OCR) ---------- */
+let ocrWorker=null;
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+async function shrink(f){
+  const img=await createImageBitmap(f),k=Math.min(1,1800/Math.max(img.width,img.height));
+  const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
+  const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(img,0,0,c.width,c.height);return c;
+}
+async function ocr(f){
+  if(typeof Tesseract==='undefined')await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  if(!ocrWorker){$('#ocrMsg').textContent='Baixando leitor de texto (só na primeira vez)…';ocrWorker=await Tesseract.createWorker('por')}
+  $('#ocrMsg').textContent='Lendo o endereço da etiqueta…';
+  const {data}=await ocrWorker.recognize(await shrink(f));return data.text||'';
+}
+function parseLabel(txt){
+  let t=txt.replace(/\r/g,'');
+  const low=t.toLowerCase(),di=low.search(/destinat/),ri=low.search(/remetente/);
+  if(di>=0)t=ri>di?t.slice(di,ri):t.slice(di);
+  else if(ri>0)t=t.slice(0,ri);
+  const out={};
+  const cep=t.match(/\b(\d{5})\s?[-.]?\s?(\d{3})\b/);if(cep)out.cep=cep[1]+cep[2];
+  const rua=t.match(/\b((?:Rua|R\.|Avenida|Av\.?|Travessa|Tv\.?|Estrada|Estr\.?|Alameda|Al\.|Pra[cç]a|Rodovia|Rod\.?|Viela|Largo)\s+[^,\n\d]{2,60}?)\s*,?\s*(?:n[º°o.]*\s*)?(\d{1,5})\b/i);
+  if(rua){out.rua=rua[1].trim();out.numero=rua[2]}
+  else{const n=t.match(/\bn[º°o.]\s*(\d{1,5})\b/i);if(n)out.numero=n[1]}
+  return out;
+}
+let provN=0;
+async function readPhoto(f){
+  let code='',pre={};
+  const scan=(async()=>{if(typeof Html5Qrcode==='undefined')return;const r=new Html5Qrcode('reader',{experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});
+    try{code=(await r.scanFile(f,false)).trim()}catch(err){}try{r.clear()}catch(err){}})();
+  const read=ocr(f).then(t=>{pre=parseLabel(t)}).catch(()=>{});
+  await Promise.all([scan,read]);
+  const prov=!code;if(prov)code='SEM-CODIGO-'+String(Date.now()).slice(-6)+'-'+(++provN);
+  return {code,pre,prov};
+}
+async function stopCam(){if(camOn){await reader.stop().catch(()=>{});camOn=false;$('#bCam').textContent='Ligar câmera'}}
+$('#photo').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  await stopCam();
+  const {code,pre,prov}=await readPhoto(f);
+  $('#ocrMsg').textContent=pre.cep||pre.rua?'Endereço lido. Confira antes de salvar.':'Não consegui ler o endereço. Preencha pelo CEP.';
+  if(prov)toast('Código de barras não lido: criei um código provisório');
+  if(S.pkgs.some(p=>p.code===code))return addCode(code);
+  const st=prov?null:await autoStop(pre);
+  if(st){beep(true);S.pkgs.push({code,stopId:st.id,compl:'',t:Date.now(),pre});S.lastStop=st.id;save();render();showLast(st);$('#ocrMsg').textContent='Endereço lido e salvo.'}
+  else addCode(code,pre);
+};
+/* Upload em massa: salva direto o que foi lido completo; o resto vai para revisão */
+async function viaCep(c){try{const r=await (await fetch(`https://viacep.com.br/ws/${c}/json/`)).json();return r.erro?null:r}catch(e){return null}}
+$('#photos').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  await stopCam();busy=true;
+  let ok=0,rev=0,dup=0;
+  for(let i=0;i<files.length;i++){
+    $('#ocrMsg').textContent=`Processando foto ${i+1} de ${files.length}…`;
+    let r;try{r=await readPhoto(files[i])}catch(err){rev++;continue}
+    if(S.pkgs.some(p=>p.code===r.code)){dup++;continue}
+    const pk={code:r.code,stopId:null,compl:'',t:Date.now(),pre:r.pre,foto:files[i].name};
+    const st=r.prov?null:await autoStop(r.pre);
+    if(st){pk.stopId=st.id;S.lastStop=st.id;ok++}else rev++;
+    S.pkgs.push(pk);save();render();if(st)showLast(st);
+  }
+  busy=false;
+  $('#ocrMsg').textContent=`${files.length} fotos: ${ok} prontas na rota, ${rev} para revisar${dup?`, ${dup} repetidas ignoradas`:''}.`;
+  beep(true);if(S.me&&S.me.manual)route();else getLoc(route);
+};
+/* Acha ou cria o endereço a partir do que foi lido; null se faltar dado */
+async function autoStop(pre){
+  if(!pre||!pre.numero)return null;
+  if(pre.rua){const k=norm(pre.rua)+'|'+norm(pre.numero);const m=S.stops.find(s=>(norm(s.rua)+'|'+norm(s.numero))===k);if(m)return m}
+  const v=pre.cep?await viaCep(pre.cep):null;
+  const rua=pre.rua||(v&&v.logradouro);
+  if(!v||!rua)return null;
+  return upsertStop({rua,numero:pre.numero,bairro:v.bairro||'',cidade:v.localidade,uf:v.uf,cep:pre.cep});
+}
+/* Cartão grande: endereço do último pacote e quantos pacotes ele já tem */
+function showLast(st){
+  const p=pkgsOf(st.id),n=p.length,box=$('#lastBox');
+  box.classList.remove('hide');box.classList.toggle('multi',n>1);
+  box.innerHTML=`<div class="stop"><div class="id"><small>ID</small>${st.id}</div><div>
+    <div class="addr">${esc(st.rua)}, ${esc(st.numero)}</div><div class="sub">${esc(st.bairro)}${st.bairro?' · ':''}${esc(st.cidade)}</div>
+    <div style="margin-top:6px;font-size:20px;font-weight:800">${n} pacote${n>1?'s':''} neste endereço</div>
+    ${n>1?`<div class="sub">Escreva <b>${st.id}</b> nos ${n} pacotes e separe juntos</div>`:''}
+    <div class="codes">${p.map(x=>`<button class="code" data-c="${esc(x.code)}">${esc(x.code)}</button>`).join('')}</div></div></div>`;
+  if(n>1){beep(true);setTimeout(()=>beep(true),180)}
+}
+function grabFrame(){
+  const v=document.querySelector('#reader video');if(!v||!v.videoWidth)return null;
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);return c;
+}
+if(!window.isSecureContext)$('#secWarn').classList.remove('hide');
+/* ---------- Importar lista (prints do app ou texto colado) ---------- */
+const TIPOS='Rua|R\\.|Avenida|Av\\.?|Estrada|Estr\\.?|Rodovia|Rod\\.?|Alameda|Al\\.|Travessa|Tv\\.?|Pra[cç]a|Viela|Largo|Via|Passagem';
+const reAddr=new RegExp('^(?:[^A-Za-zÀ-ú]{0,4})((?:'+TIPOS+')\\s.+)$','i');
+function splitNum(line){
+  let s=line.replace(/[^\wÀ-ú\s,.\-\/º°]+$/,'').replace(/\s+[^\wÀ-ú\s]{1,3}$/,'').trim();
+  s=s.split(/,\s*(?=[^,]*\bCEP\b)/i)[0];                 // corta ", Bairro, CEP ..." da mesma linha
+  let m=s.match(/^(.*?)[\s,]+(?:n[º°o.]*\s*)?(km\s*\d+(?:[.,]\d+)?|s\s*\/?\s*n|\d{1,5}[a-z]?)\b/i);
+  if(!m)return null;
+  let num=m[2].replace(/\s+/g,' ');if(/^s\s*\/?\s*n$/i.test(num))num='SN';
+  return {rua:m[1].replace(/,$/,'').trim(),numero:num};
+}
+function parseList(txt){
+  const L=txt.replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean),out=[];
+  for(let i=0;i<L.length;i++){
+    const a=L[i].match(reAddr);if(!a)continue;
+    const sn=splitNum(a[1]);if(!sn)continue;
+    const e=Object.assign({units:1,cep:'',bairro:'',tag:''},sn);
+    const block=[L[i]];for(let j=i+1;j<L.length&&j<=i+7&&!reAddr.test(L[j]);j++)block.push(L[j]);
+    const b=block.join('\n');
+    const cep=b.match(/CEP\s*:?\s*(\d{5})\s*-?\s*(\d{3})/i)||b.match(/\b(\d{5})-(\d{3})\b/);if(cep)e.cep=cep[1]+cep[2];
+    const bl=block.find(x=>/CEP/i.test(x));
+    if(bl){const bb=bl.split(/,\s*CEP/i)[0];e.bairro=(bl===L[i]?(bb.split(',')[1]||''):bb).trim()}
+    const u=b.match(/Entrega\s+(\d{1,3})\s+unidade/i)||b.match(/(\d{1,3})\s+(?:unidades|pacotes|volumes)\b/i);if(u)e.units=+u[1];
+    const t=b.match(/ETIQUETA\s*#+\s*([A-Z]-?\d+(?:\.\d+)?)/i);if(t)e.tag=t[1].toUpperCase();
+    if(/devolver|devolu[cç][aã]o/i.test(block.slice(0,3).join(' ')))continue;   // devolução não é entrega
+    out.push(e);
+  }
+  return out;
+}
+async function importEntries(groups,src){
+  const city=$('#impCity').value.trim()||S.lastCity||'';
+  if($('#impCity').value.trim())S.lastCity=$('#impCity').value.trim();
+  if(Array.isArray(S.imported)||!S.imported)S.imported={};
+  const keyOf=e=>e.tag?'t:'+e.tag:'a:'+norm(e.rua)+'|'+norm(e.numero)+'|'+norm(e.bairro)+'|'+e.units;
+  // em cada print a mesma parada pode aparecer 2x de verdade; entre prints é sobreposição
+  const need={};
+  for(const g of groups){const c={};g.forEach(e=>{const k=keyOf(e);c[k]=(c[k]||0)+1});for(const k in c)need[k]=Math.max(need[k]||0,c[k])}
+  const list=[],seen={};
+  for(const g of groups)for(const e of g){const k=keyOf(e);seen[k]=(seen[k]||0)+1;if(seen[k]<=need[k])list.push(e)}
+  let nS=0,nP=0,dup=0,noCity=0,total=0;const cache={},used={};
+  groups.forEach(g=>total+=g.length);
+  dup=total-list.length;
+  for(const e of list){
+    const key=keyOf(e);used[key]=(used[key]||0)+1;
+    if((S.imported[key]||0)>=used[key]){dup++;continue}
+    let cidade='',uf='',bairro=e.bairro;
+    if(e.cep){const v=cache[e.cep]||(cache[e.cep]=await viaCep(e.cep));if(v){cidade=v.localidade;uf=v.uf;if(!bairro)bairro=v.bairro||''}}
+    if(!cidade){[cidade,uf='']=city.split('/').map(x=>x.trim());}
+    if(!cidade){noCity++;continue}
+    const before=S.stops.length;
+    const st=upsertStop({rua:e.rua,numero:e.numero,bairro,cidade,uf,cep:e.cep});
+    if(S.stops.length>before)nS++;
+    for(let k=1;k<=e.units;k++){S.pkgs.push({code:(e.tag?'#'+e.tag:'LISTA-'+st.id+'-'+Date.now().toString(36))+(e.units>1?'-'+k:''),stopId:st.id,compl:'',t:Date.now(),fonte:src});nP++}
+    S.imported[key]=used[key];
+  }
+  save();render();
+  let m=`${list.length} paradas lidas: ${nS} endereços novos, ${nP} pacotes adicionados`;
+  if(dup)m+=`, ${dup} repetidas ignoradas`;
+  if(noCity)m+=`. ${noCity} sem CEP ficaram de fora: preencha a cidade e importe de novo`;
+  $('#impMsg').textContent=m+'.';
+  if(nP){beep(true);if(S.me&&S.me.manual)route();else getLoc(route)}
+}
+$('#impGo').onclick=()=>{const l=parseList($('#impTxt').value);if(!l.length){$('#impMsg').textContent='Não achei endereços. Cada linha deve começar com Rua, Av., Estrada, Rodovia…';return}importEntries([l],'texto').then(()=>$('#impTxt').value='')};
+$('#impShots').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  const groups=[];
+  for(let i=0;i<files.length;i++){
+    $('#impMsg').textContent=`Lendo print ${i+1} de ${files.length}…`;
+    try{groups.push(parseList(await ocr(files[i])))}catch(err){}
+  }
+  $('#ocrMsg').textContent='';
+  if(!groups.some(g=>g.length)){$('#impMsg').textContent='Não consegui ler endereços nos prints. Tente prints sem zoom e com a lista bem visível.';return}
+  await importEntries(groups,'print');
+};
+async function onScan(txt){
+  if(busy)return;const code=txt.trim();if(!code)return;
+  if(S.pkgs.some(p=>p.code===code))return addCode(code);
+  busy=true;const frame=grabFrame();try{reader.pause(true)}catch(e){}
+  beep(true);
+  let pre={};
+  if(frame&&$('#ocrOn').checked){try{pre=parseLabel(await ocr(frame))}catch(e){}}
+  const st=await autoStop(pre);
+  if(st){
+    S.pkgs.push({code,stopId:st.id,compl:'',t:Date.now(),pre});S.lastStop=st.id;save();render();showLast(st);
+    $('#ocrMsg').textContent='Endereço lido e salvo. Toque no código se precisar corrigir.';
+    busy=false;try{reader.resume()}catch(e){}
+  }else{
+    $('#ocrMsg').textContent=pre.cep||pre.rua?'Li parte do endereço. Complete e salve.':'Não li o endereço. Preencha ou use "Mesmo endereço do último".';
+    S.pkgs.push({code,stopId:null,compl:'',t:Date.now(),pre});save();render();openSheet(code,pre);
+  }
+}
+function addCode(code,pre){
+  if(!code)return;
+  const ex=S.pkgs.find(p=>p.code===code);
+  if(ex){beep(false);const st=stopById(ex.stopId);toast(st?`Já bipado → endereço #${st.id}`:'Já bipado (sem endereço)');return}
+  beep(true);S.pkgs.push({code,stopId:null,compl:'',t:Date.now()});save();render();openSheet(code,pre);
+}
+
+/* ---------- Ficha de endereço ---------- */
+let cur=null;
+function openSheet(code,pre){
+  busy=true;if(camOn)try{reader.pause(true)}catch(e){}
+  cur=S.pkgs.find(p=>p.code===code);
+  if(!pre&&!cur.stopId&&cur.pre)pre=cur.pre;
+  $('#shCode').textContent=code+(cur.foto?'  (foto: '+cur.foto+')':'');
+  const last=stopById(S.lastStop);
+  $('#shSame').innerHTML=last?`<button class="pri" style="width:100%;margin-top:10px" id="shLast">Mesmo endereço do último: #${last.id} · ${esc(last.rua)}, ${esc(last.numero)}</button>`:'';
+  if(last)$('#shLast').onclick=()=>{assign(last.id);};
+  $('#shPick').innerHTML='<option value="">— novo endereço —</option>'+S.stops.slice().sort((a,b)=>a.id-b.id).map(s=>`<option value="${s.id}" ${s.id===cur.stopId?'selected':''}>#${s.id} · ${esc(s.rua)}, ${esc(s.numero)} (${pkgsOf(s.id).length})</option>`).join('');
+  ['fCep','fNum','fRua','fBai'].forEach(i=>$('#'+i).value='');
+  $('#fCid').value=S.lastCity||'';$('#fComp').value=cur.compl||'';
+  $('#shNew').classList.toggle('hide',!!cur.stopId);
+  $('#sheet').classList.add('open');
+  if(pre){
+    if(pre.rua)$('#fRua').value=pre.rua;
+    if(pre.numero)$('#fNum').value=pre.numero;
+    if(pre.cep){$('#fCep').value=pre.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2');fillCep(pre.cep,!!pre.rua)}
+    const k=norm(pre.rua)+'|'+norm(pre.numero);
+    const m=pre.rua&&pre.numero&&S.stops.find(s=>(norm(s.rua)+'|'+norm(s.numero))===k);
+    if(m){$('#shPick').value=m.id;$('#shNew').classList.add('hide');toast(`Mesmo endereço do #${m.id}`)}
+  }
+}
+async function fillCep(c,keepRua){
+  try{const r=await (await fetch(`https://viacep.com.br/ws/${c}/json/`)).json();
+    if(r.erro){toast('CEP não encontrado');return}
+    if(!keepRua||!$('#fRua').value)$('#fRua').value=r.logradouro||$('#fRua').value;
+    $('#fBai').value=r.bairro||'';$('#fCid').value=`${r.localidade}/${r.uf}`;
+    if(!$('#fNum').value)$('#fNum').focus();
+  }catch(err){toast('Sem conexão para buscar o CEP')}
+}
+function closeSheet(){$('#sheet').classList.remove('open');cur=null;busy=false;if(camOn)try{reader.resume()}catch(e){}render()}
+function assign(id){cur.stopId=id;cur.compl=$('#fComp').value.trim();S.lastStop=id;save();closeSheet();showLast(stopById(id))}
+
+$('#shPick').onchange=e=>$('#shNew').classList.toggle('hide',!!e.target.value);
+$('#fCep').addEventListener('input',e=>{const c=e.target.value.replace(/\D/g,'');if(c.length===8)fillCep(c,false)});
+$('#shSave').onclick=()=>{
+  const pick=+$('#shPick').value;
+  if(pick)return assign(pick);
+  const rua=$('#fRua').value.trim(),numero=$('#fNum').value.trim(),cid=$('#fCid').value.trim();
+  if(!rua||!numero||!cid){toast('Preencha rua, número e cidade');return}
+  const [cidade,uf='']=cid.split('/').map(x=>x.trim());S.lastCity=cid;
+  const n0=S.stops.length;
+  const st=upsertStop({rua,numero,bairro:$('#fBai').value.trim(),cidade,uf,cep:$('#fCep').value.replace(/\D/g,'')});
+  if(S.stops.length===n0)toast(`Endereço já existia: #${st.id}`);
+  assign(st.id);
+};
+function upsertStop(a){
+  const key=norm(a.rua)+'|'+norm(a.numero)+'|'+norm(a.cidade);
+  let st=S.stops.find(s=>s.key===key);
+  if(!st){st=Object.assign({id:S.nextId++,key,lat:null,lon:null,prec:null,done:false},a);S.stops.push(st);geocode(st)}
+  return st;
+}
+$('#shLater').onclick=closeSheet;
+$('#shDel').onclick=()=>{S.pkgs=S.pkgs.filter(p=>p!==cur);save();toast('Pacote removido');closeSheet()};
+
+/* ---------- Geocodificação (OpenStreetMap, 1 por segundo) ---------- */
+const gq=[];let gRun=false;
+function geocode(st){gq.push(st);if(!gRun)gNext()}
+async function gNext(){
+  const st=gq.shift();if(!st){gRun=false;return}gRun=true;
+  const base='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=br&';
+  const semNum=!/^\d/.test(st.numero);
+  const tries=semNum?[
+    st.cep?['postalcode='+st.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2'),'cep']:null,
+    ['q='+encodeURIComponent(`${st.rua} ${st.numero}, ${st.cidade}`),'rua']
+  ].filter(Boolean):[
+    ['street='+encodeURIComponent(st.numero+' '+st.rua)+'&city='+encodeURIComponent(st.cidade)+(st.uf?'&state='+encodeURIComponent(st.uf):''),'casa'],
+    ['q='+encodeURIComponent(`${st.rua}, ${st.cidade}`),'rua'],
+    st.cep?['postalcode='+st.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2'),'cep']:null
+  ].filter(Boolean);
+  for(const [q,p] of tries){
+    try{const r=await (await fetch(base+q)).json();
+      if(r[0]){st.lat=+r[0].lat;st.lon=+r[0].lon;st.prec=(p==='casa'&&r[0].address&&r[0].address.house_number)?'casa':(p==='casa'?'rua':p);break}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,1100));
+  }
+  if(st.lat==null)st.prec='falhou';
+  save();render();setTimeout(gNext,1100);
+}
+
+/* ---------- Rota ---------- */
+const R=6371,rad=x=>x*Math.PI/180;
+function dist(a,b){const dl=rad(b.lat-a.lat),dn=rad(b.lon-a.lon),h=Math.sin(dl/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function route(){
+  const open=S.stops.filter(s=>!s.done&&pkgsOf(s.id).length);
+  const geo=open.filter(s=>s.lat!=null),nogeo=open.filter(s=>s.lat==null);
+  let start=S.me||geo[0];
+  if(!start){S.order=open.map(s=>s.id);save();render();return}
+  const left=geo.filter(s=>s!==start),path=[start];
+  while(left.length){const c=path[path.length-1];let bi=0,bd=Infinity;left.forEach((s,i)=>{const d=dist(c,s);if(d<bd){bd=d;bi=i}});path.push(left.splice(bi,1)[0])}
+  // 2-opt: 1ª parada fica a mais perto de você; o resto é otimizado
+  let imp=true,it=0;const n=path.length;
+  while(imp&&it++<200){imp=false;
+    for(let i=2;i<n-1;i++)for(let k=i+1;k<n;k++){
+      const a=path[i-1],b=path[i],c=path[k],d=path[k+1];
+      const delta=dist(a,c)+(d?dist(b,d):0)-dist(a,b)-(d?dist(c,d):0);
+      if(delta<-1e-6){path.splice(i,k-i+1,...path.slice(i,k+1).reverse());imp=true}
+    }}
+  S.order=path.filter(p=>p.id).map(s=>s.id).concat(nogeo.map(s=>s.id));
+  save();render();toast('Rota calculada: '+S.order.length+' paradas');
+}
+function renumber(){
+  if(!S.order.length){toast('Calcule a rota primeiro');return}
+  const ids=S.order.concat(S.stops.map(s=>s.id).filter(id=>!S.order.includes(id)));
+  const map={};ids.forEach((id,i)=>map[id]=i+1);
+  S.stops.forEach(s=>s.id=map[s.id]);S.pkgs.forEach(p=>{if(p.stopId)p.stopId=map[p.stopId]});
+  S.order=S.order.map(id=>map[id]);S.lastStop=map[S.lastStop]||null;S.nextId=ids.length+1;
+  save();render();toast('Endereços renumerados na ordem da rota');
+}
+
+/* ---------- Tela ---------- */
+let filter='all';
+function wazeUrl(s){return s.prec==='casa'?`https://waze.com/ul?ll=${s.lat},${s.lon}&navigate=yes`:`https://waze.com/ul?q=${encodeURIComponent(addrStr(s))}&navigate=yes`}
+function render(){showStart();
+  const used=S.stops.filter(s=>pkgsOf(s.id).length);
+  $('#sPk').textContent=S.pkgs.length;$('#sSt').textContent=used.length;
+  $('#sMu').textContent=used.filter(s=>pkgsOf(s.id).length>1).length;$('#sDn').textContent=used.filter(s=>s.done).length;
+  const pend=S.pkgs.filter(p=>!p.stopId);
+  $('#pendBox').innerHTML=pend.length?`<div class="addr">Para revisar (${pend.length})</div><div class="sub">Toque em cada um para conferir o endereço</div><div class="codes">${pend.map(p=>`<button class="code" data-c="${esc(p.code)}">${esc(p.code)}</button>`).join('')}</div>`
+    :`<div class="sub">Aponte a câmera para a etiqueta. Cada pacote bipado pede o endereço; se for o mesmo do anterior, é um toque só.</div>`;
+  const seq=S.order.filter(id=>stopById(id)).concat(used.map(s=>s.id).filter(id=>!S.order.includes(id)));
+  let prev=S.me,n=0;
+  const rows=seq.map(id=>{const s=stopById(id),p=pkgsOf(id);if(!p.length)return'';n++;
+    const km=prev&&s.lat!=null?dist(prev,s):null;if(s.lat!=null)prev=s;
+    const show=filter==='all'||filter==='multi'&&p.length>1||filter==='open'&&!s.done||filter==='done'&&s.done;
+    if(!show)return'';
+    const warn=s.prec==='casa'?'':s.prec==null?'<span class="badge w">localizando…</span>':s.prec==='falhou'?'<span class="badge w">sem GPS do endereço</span>':'<span class="badge w">posição aproximada</span>';
+    return `<div class="card stop ${p.length>1?'multi':''} ${s.done?'done':''}">
+      <div class="id"><small>ID</small>${s.id}</div>
+      <div><div class="sub">Parada ${n}${km!=null?` · ${km.toFixed(1)} km`:''}</div>
+      <div class="addr">${esc(s.rua)}, ${esc(s.numero)}</div>
+      <div class="sub">${esc(s.bairro)}${s.bairro?' · ':''}${esc(s.cidade)}${s.cep?' · '+esc(s.cep):''}</div>
+      <div style="margin-top:4px"><span class="badge">${p.length} pacote${p.length>1?'s':''}</span> ${warn}</div>
+      <div class="codes">${p.map(x=>`<button class="code" data-c="${esc(x.code)}">${esc(x.code)}${x.compl?' · '+esc(x.compl):''}</button>`).join('')}</div>
+      <div class="row"><a class="btn waze" href="${wazeUrl(s)}" target="_blank" rel="noopener">Ir no Waze</a>
+      <button class="${s.done?'':'okb'}" data-done="${s.id}">${s.done?'Desfazer':'Entregue'}</button></div></div></div>`}).join('');
+  $('#list').innerHTML=rows||`<div class="empty">${S.pkgs.length?'Nada neste filtro.':'Nenhum pacote ainda. Bipe na aba Bipar.'}</div>`;
+}
+document.addEventListener('click',e=>{
+  const c=e.target.closest('[data-c]');if(c)return openSheet(c.dataset.c);
+  const d=e.target.closest('[data-done]');if(d){const s=stopById(+d.dataset.done);s.done=!s.done;
+    // sem GPS recente: a entrega que acabou de fazer vira o ponto de partida
+    const gpsOk=S.me&&!S.me.manual&&mins(S.me.t)<=5;
+    if(s.done&&!gpsOk&&s.lat!=null){S.me={lat:s.lat,lon:s.lon,t:Date.now(),manual:true,label:'última entrega: '+s.rua+', '+s.numero};save();route();toast('Rota refeita a partir desta entrega')}
+    else if(s.done&&gpsOk){getLoc(route)}
+    else{save();render()}}
+});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['vScan','vRoute'].forEach(v=>$('#'+v).classList.toggle('hide',v!==b.dataset.v));
+  if(b.dataset.v==='vRoute'&&S.stops.length){if(S.me&&S.me.manual)route();else getLoc(route)}
+});
+$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;document.querySelectorAll('#filters button').forEach(x=>x.classList.toggle('on',x===b));render()};
+$('#bCam').onclick=toggleCam;
+$('#bLoc').onclick=()=>getLoc();
+$('#bManual').onclick=()=>{addCode($('#manual').value.trim());$('#manual').value=''};
+$('#manual').onkeydown=e=>{if(e.key==='Enter')$('#bManual').click()};
+$('#bRoute').onclick=()=>{if(S.me&&S.me.manual)S.me.manual=false,S.me.t=0;getLoc(route)};
+$('#bStart').onclick=setStartText;
+$('#startTxt').onkeydown=e=>{if(e.key==='Enter')setStartText()};
+$('#bRenum').onclick=renumber;
+$('#bCopy').onclick=async()=>{
+  const t=S.order.map(id=>stopById(id)).filter(Boolean).map((s,i)=>`${i+1}. [ID ${s.id}] ${addrStr(s)} — ${pkgsOf(s.id).length} pct: ${pkgsOf(s.id).map(p=>p.code).join(', ')}`).join('\n');
+  try{await navigator.clipboard.writeText(t);toast('Lista copiada')}catch(e){toast('Não deu para copiar')}
+};
+$('#bReset').onclick=()=>{if(confirm('Apagar todos os pacotes e endereços?')){S={stops:[],pkgs:[],order:[],nextId:1,me:S.me,lastStop:null,lastCity:S.lastCity,imported:{}};save();render()}};
+
+S.stops.filter(s=>s.lat==null&&s.prec!=='falhou').forEach(geocode);
+render();getLoc();
+}
+</script>
+</body>
+</html>
