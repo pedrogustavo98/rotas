@@ -398,7 +398,7 @@ function parseList(src){
     const cep=b.match(/CEP\s*:?\s*(\d{5})\s*-?\s*(\d{3})/i)||b.match(/\b(\d{5})-(\d{3})\b/);if(cep)e.cep=cep[1]+cep[2];
     const bl=block.find(x=>/CEP/i.test(x));
     if(bl){const bb=bl.split(/,\s*CEP/i)[0];e.bairro=(bl===L[i]?(bb.split(',')[1]||''):bb).trim()}
-    const u=b.match(/Entrega\s+(\d{1,3})\s+unidade/i)||b.match(/(\d{1,3})\s+(?:unidades|pacotes|volumes)\b/i);if(u)e.units=+u[1];
+    const u=b.match(/Entrega\s+(\d{1,3})\s+unidade/i)||b.match(/(\d{1,3})\s+(?:unidades|pacotes|volumes)\b/i);if(u){e.units=+u[1];e.uOk=true}
     // o OCR lê o # de "ETIQUETA #P-37" como &, % ou &4; por isso busca só o "P-37"
     // reserva: número da linha ETIQUETA (o OCR troca o # por & ou %)
     const t=b.match(/(?:^|[^A-Za-z])P\s*[-–—]\s*(\d{1,4})/);if(t)e.etq=t[1];
@@ -417,12 +417,15 @@ async function importEntries(groups,src){
   const city=$('#impCity').value.trim()||S.lastCity||'';
   if($('#impCity').value.trim())S.lastCity=$('#impCity').value.trim();
   if(Array.isArray(S.imported)||!S.imported)S.imported={};
-  const keyOf=e=>e.tag?'t:'+e.tag:'a:'+norm(e.rua)+'|'+norm(e.numero)+'|'+norm(e.bairro)+'|'+e.units;
+  const keyOf=e=>e.tag?'t:'+e.tag+'|'+norm(e.numero):'a:'+norm(e.rua)+'|'+norm(e.numero)+'|'+norm(e.bairro)+'|'+e.units;
   // em cada print a mesma parada pode aparecer 2x de verdade; entre prints é sobreposição
   const need={};
   for(const g of groups){const c={};g.forEach(e=>{const k=keyOf(e);c[k]=(c[k]||0)+1});for(const k in c)need[k]=Math.max(need[k]||0,c[k])}
   const list=[],seen={};
   for(const g of groups)for(const e of g){const k=keyOf(e);seen[k]=(seen[k]||0)+1;if(seen[k]<=need[k])list.push(e)}
+  // parada cortada no pé do print não mostra "Entrega N unidades": usa a quantidade lida em outro print
+  const best={};for(const g of groups)for(const e of g){if(!e.uOk)continue;const k=keyOf(e);best[k]=Math.max(best[k]||0,e.units)}
+  for(const e of list){const b=best[keyOf(e)];if(!e.uOk&&b){e.units=b;e.uOk=true}}
   let nS=0,nP=0,dup=0,noCity=0,total=0;const cache={},used={};
   groups.forEach(g=>total+=g.length);
   dup=total-list.length;
