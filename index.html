@@ -36,7 +36,6 @@ label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
 .stop{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px}
 .id{background:var(--ink);color:var(--bg);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:26px;height:64px}
 .id small{font-size:11px;font-weight:600;opacity:.8}
-.id.tg{font-size:19px;letter-spacing:-.5px;white-space:nowrap}
 .multi .id{background:var(--ac);color:#fff}
 .done{opacity:.55}.done .id{background:var(--ok);color:#fff}
 .addr{font-weight:700}
@@ -54,6 +53,9 @@ label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
 #sheet .in{background:var(--card);width:100%;max-width:720px;margin:0 auto;border-radius:18px 18px 0 0;padding:16px;max-height:92vh;overflow:auto}
 #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;z-index:20;display:none;max-width:90vw;text-align:center}
 .hide{display:none!important}
+.pp{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.ptag{background:#c8f2d2;color:#0d5c2a;border:2px solid #1f8a44;border-radius:6px;padding:3px 9px;font-weight:800;font-size:17px;line-height:1.2}
+.ptag small{font-weight:600;font-size:13px}
 </style>
 </head>
 <body>
@@ -172,11 +174,6 @@ function beep(ok=true){try{const a=new (window.AudioContext||window.webkitAudioC
 
 const stopById=id=>S.stops.find(s=>s.id===id);
 const pkgsOf=id=>S.pkgs.filter(p=>p.stopId===id);
-/* Número da parada no app de entregas (círculo / ETIQUETA #P-37) */
-const tagsOf=s=>{if(s.tags&&s.tags.length)return s.tags;const t=[];pkgsOf(s.id).forEach(p=>{const m=/^#([A-Z]-\d+)/.exec(p.code||'');if(m&&!t.includes(m[1]))t.push(m[1])});return t};
-const tagSort=t=>t.slice().sort((a,b)=>(+a.replace(/\D/g,''))-(+b.replace(/\D/g,'')));
-const label=s=>{const t=tagSort(tagsOf(s));return t.length?t.join(', '):String(s.id)};
-const idBox=s=>{const t=tagSort(tagsOf(s));return t.length?`<div class="id tg">${esc(t[0])}${t.length>1?`<small>+${t.length-1}</small>`:''}</div>`:`<div class="id"><small>ID</small>${s.id}</div>`};
 const addrStr=s=>`${s.rua}, ${s.numero}${s.bairro?' - '+s.bairro:''}, ${s.cidade}`;
 
 /* ---------- Localização ---------- */
@@ -230,25 +227,40 @@ async function toggleCam(){
 let ocrWorker=null;
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 async function shrink(f){
-  const img=await createImageBitmap(f),k=Math.min(2,2400/Math.max(img.width,img.height)); // amplia prints pequenos: o OCR erra menos
+  const img=await createImageBitmap(f),k=Math.min(1,1800/Math.max(img.width,img.height));
   const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
   const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(img,0,0,c.width,c.height);return c;
 }
-ocr.ready=async()=>{
+async function ocrCanvas(c){
   if(typeof Tesseract==='undefined')await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   if(!ocrWorker){$('#ocrMsg').textContent='Baixando leitor de texto (só na primeira vez)…';ocrWorker=await Tesseract.createWorker('por')}
-};
-async function ocr(f){
-  await ocr.ready();
-  $('#ocrMsg').textContent='Lendo o endereço da etiqueta…';
-  const {data}=await ocrWorker.recognize(await shrink(f));return data.text||'';
+  const {data}=await ocrWorker.recognize(c);return data.text||'';
 }
-async function ocrLines(f){
-  await ocr.ready();
-  const cv=await shrink(f),{data}=await ocrWorker.recognize(cv,{},{text:true,blocks:true});
-  let lines=data.lines;
-  if(!lines||!lines.length)lines=(data.blocks||[]).flatMap(b=>(b.paragraphs||[]).flatMap(p=>p.lines||[]));
-  return {cv,lines:(lines||[]).map(l=>({t:l.text,bbox:l.bbox,words:(l.words||[]).map(w=>({text:w.text,bbox:w.bbox}))}))};
+async function ocr(f){$('#ocrMsg').textContent='Lendo o endereço da etiqueta…';return ocrCanvas(await shrink(f))}
+/* Print de lista (inclusive print longo/rolante): amplia para ~1300px de largura
+   e corta em fatias nos espaços em branco entre as paradas, sem sobreposição */
+async function listSlices(f){
+  const img=await createImageBitmap(f);
+  const W=1300,k=W/img.width;                       // amplia print pequeno, reduz print grande
+  const aw=200,ah=Math.max(1,Math.round(img.height*aw/img.width));
+  const an=document.createElement('canvas');an.width=aw;an.height=ah;
+  const ax=an.getContext('2d',{willReadFrequently:true});ax.drawImage(img,0,0,aw,ah);
+  const px=ax.getImageData(0,0,aw,ah).data,blank=new Uint8Array(ah);
+  const x0=Math.round(aw*.12),x1=Math.round(aw*.95);
+  for(let y=0;y<ah;y++){let mn=255,mx=0;for(let x=x0;x<x1;x++){const i=(y*aw+x)*4,v=(px[i]*3+px[i+1]*6+px[i+2])/10;if(v<mn)mn=v;if(v>mx)mx=v}blank[y]=mx-mn<18?1:0}
+  const outPerRow=W*(img.height/ah)/img.width;       // px de saída por linha de análise
+  const SL=Math.round(1500/outPerRow),MIN=Math.round(600/outPerRow);
+  const cuts=[0];let y=0;
+  while(y+SL<ah){let c=0;for(let t=y+SL;t>y+MIN;t--)if(blank[t]&&blank[t-1]){c=t;break}if(!c)c=y+SL;cuts.push(c);y=c}
+  cuts.push(ah);
+  const out=[],sy=img.height/ah;
+  for(let i=0;i<cuts.length-1;i++){
+    const s0=Math.round(cuts[i]*sy),s1=Math.round(cuts[i+1]*sy),hh=Math.max(1,Math.round((s1-s0)*k));
+    const c=document.createElement('canvas');c.width=W;c.height=hh;
+    const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.imageSmoothingQuality='high';
+    x.drawImage(img,0,s0,img.width,s1-s0,0,0,W,hh);out.push(c);
+  }
+  return out;
 }
 function parseLabel(txt){
   let t=txt.replace(/\r/g,'');
@@ -316,10 +328,10 @@ async function autoStop(pre){
 function showLast(st){
   const p=pkgsOf(st.id),n=p.length,box=$('#lastBox');
   box.classList.remove('hide');box.classList.toggle('multi',n>1);
-  box.innerHTML=`<div class="stop">${idBox(st)}<div>
+  box.innerHTML=`<div class="stop"><div class="id"><small>ID</small>${st.id}</div><div>
     <div class="addr">${esc(st.rua)}, ${esc(st.numero)}</div><div class="sub">${esc(st.bairro)}${st.bairro?' · ':''}${esc(st.cidade)}</div>
     <div style="margin-top:6px;font-size:20px;font-weight:800">${n} pacote${n>1?'s':''} neste endereço</div>
-    ${n>1?`<div class="sub">Escreva <b>${esc(label(st))}</b> nos ${n} pacotes e separe juntos</div>`:''}
+    ${n>1?`<div class="sub">Escreva <b>${st.id}</b> nos ${n} pacotes e separe juntos</div>`:''}
     <div class="codes">${p.map(x=>`<button class="code" data-c="${esc(x.code)}">${esc(x.code)}</button>`).join('')}</div></div></div>`;
   if(n>1){beep(true);setTimeout(()=>beep(true),180)}
 }
@@ -329,85 +341,36 @@ function grabFrame(){
 }
 if(!window.isSecureContext)$('#secWarn').classList.remove('hide');
 /* ---------- Importar lista (prints do app ou texto colado) ---------- */
-const TIPOS='Rua|R\\.|Avenida|Av\\.?|Estrada|Estr\\.?|Rodovia|Rod\\.?|Alameda|Al\\.|Travessa|Tv\\.?|Pra[cç]a|Viela|Largo|Via|Passagem';
-const reAddr=new RegExp('^([^A-Za-zÀ-ú]{0,6})((?:'+TIPOS+')\\s.+)$','i');
+const TIPOS='[RPF][uúrvn]a|R\\.|A[vy]e?n[a-z]{2,4}|Avenida|Av\\.?|Estrada|Estr\\.?|Rodovia|Rod\\.?|Alameda|Al\\.|Travessa|Tv\\.?|Pra[cç]a|Viela|Largo|Via|Passagem';
+const reAddr=new RegExp('^(?:[^A-Za-zÀ-ú]{0,4})((?:'+TIPOS+')\\s.+)$','i');
 function splitNum(line){
   let s=line.replace(/[^\wÀ-ú\s,.\-\/º°]+$/,'').replace(/\s+[^\wÀ-ú\s]{1,3}$/,'').trim();
   s=s.split(/,\s*(?=[^,]*\bCEP\b)/i)[0];                 // corta ", Bairro, CEP ..." da mesma linha
   let m=s.match(/^(.*?)[\s,]+(?:n[º°o.]*\s*)?(km\s*\d+(?:[.,]\d+)?|s\s*\/?\s*n|\d{1,5}[a-z]?)\b/i);
   if(!m)return null;
   let num=m[2].replace(/\s+/g,' ');if(/^s\s*\/?\s*n$/i.test(num))num='SN';
-  return {rua:m[1].replace(/,$/,'').trim(),numero:num};
+  let rua=m[1].replace(/,$/,'').trim()
+    .replace(/^[RPF][uúrvn]a\b/i,'Rua').replace(/^A[vy]e?n[a-z]{2,4}\b/i,'Avenida')
+    .replace(/\b(?:cos|clos|cdos|dcs|clas)\b/g,m=>/a/.test(m)?'das':'dos');
+  return {rua,numero:num};
 }
-/* Posição da 1ª palavra da rua (Rua, Av., ...) na linha lida; o círculo fica logo à esquerda */
-function streetBox(o){
-  if(!o||!o.bbox)return null;
-  const w=(o.words||[]).find(x=>new RegExp('^[^A-Za-zÀ-ú]*(?:'+TIPOS+')','i').test(x.text||''));
-  return {x0:(w||o).bbox.x0,y0:o.bbox.y0,y1:o.bbox.y1};   // altura da linha inteira, não só da palavra
-}
-/* Lê o número dentro do círculo, de qualquer cor: recorta a área à esquerda do endereço,
-   separa as manchas do tamanho de um algarismo (descarta o anel e o ícone) e lê só dígitos */
-function circleCrops(cv,box){
-  const h=box.y1-box.y0;if(h<6)return[];
-  const cy=(box.y0+box.y1)/2,X=Math.max(0,Math.round(box.x0-4.5*h)),Y=Math.max(0,Math.round(cy-1.3*h));
-  const W=Math.round(box.x0-4)-X,H=Math.min(cv.height-Y,Math.round(2.9*h));
-  if(W<h||H<h)return[];
-  const d=cv.getContext('2d').getImageData(X,Y,W,H).data,g=new Uint8Array(W*H);
-  let lo=255,hi=0;for(let i=0;i<W*H;i++){const v=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)|0;g[i]=v;if(v<lo)lo=v;if(v>hi)hi=v}
-  if(hi-lo<40)return[];
-  const th=(lo+hi)/2,out=[];
-  for(const darkInk of [true,false]){            // número escuro em círculo claro, ou claro em círculo escuro
-    const ink=i=>darkInk?g[i]<th:g[i]>th,seen=new Uint8Array(W*H),comps=[];
-    for(let s0=0;s0<W*H;s0++){if(seen[s0]||!ink(s0))continue;
-      const st=[s0],pts=[];seen[s0]=1;let x0=W,x1=0,y0=H,y1=0;
-      while(st.length){const i=st.pop(),x=i%W,y=(i/W)|0;pts.push(i);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-        for(const j of [x>0?i-1:-1,x<W-1?i+1:-1,y>0?i-W:-1,y<H-1?i+W:-1])if(j>=0&&!seen[j]&&ink(j)){seen[j]=1;st.push(j)}}
-      comps.push({pts,x0,x1,y0,y1})}
-    let cand=comps.filter(c=>c.x0>0&&c.y0>0&&c.x1<W-1&&c.y1<H-1&&c.y1-c.y0+1>=.35*h&&c.y1-c.y0+1<=1.1*h&&c.x1-c.x0+1<=h);
-    if(!cand.length)continue;
-    cand.forEach(c=>c.yc=(c.y0+c.y1)/2);cand.sort((a,b)=>b.yc-a.yc);
-    const row=cand.filter(c=>Math.abs(c.yc-cand[0].yc)<.3*h).sort((a,b)=>a.x0-b.x0);   // linha mais baixa: o ícone fica acima
-    const groups=[[row[0]]];for(let k=1;k<row.length;k++){const gp=groups[groups.length-1];if(row[k].x0-gp[gp.length-1].x1>.5*h)groups.push([row[k]]);else gp.push(row[k])}
-    const mid=box.x0-X-2.3*h,gc=gp=>(gp[0].x0+gp[gp.length-1].x1)/2;
-    groups.sort((a,b)=>b.length-a.length||Math.abs(gc(a)-mid)-Math.abs(gc(b)-mid));
-    const gp=groups[0],bx0=Math.min(...gp.map(c=>c.x0)),bx1=Math.max(...gp.map(c=>c.x1)),by0=Math.min(...gp.map(c=>c.y0)),by1=Math.max(...gp.map(c=>c.y1));
-    const sc=3,pad=10,o=document.createElement('canvas');o.width=(bx1-bx0+1+2*pad)*sc;o.height=(by1-by0+1+2*pad)*sc;
-    const ox=o.getContext('2d');ox.fillStyle='#fff';ox.fillRect(0,0,o.width,o.height);ox.fillStyle='#000';
-    gp.forEach(c=>c.pts.forEach(i=>ox.fillRect(((i%W)-bx0+pad)*sc,(((i/W)|0)-by0+pad)*sc,sc,sc)));
-    out.push(o);
-  }
-  return out;
-}
-let digWorker=null;
-async function readCircle(cv,box){
-  if(!box)return'';
-  const crops=circleCrops(cv,box);if(!crops.length)return'';
-  if(!digWorker){digWorker=await Tesseract.createWorker('por');await digWorker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'})}
-  for(const c of crops){const n=((await digWorker.recognize(c)).data.text||'').replace(/\D/g,'');if(/^\d{1,4}$/.test(n))return String(+n)}
-  return'';
-}
-function parseList(src){
-  const LO=(typeof src==='string'?src.replace(/\r/g,'').split('\n').map(t=>({t})):src).map(o=>Object.assign({},o,{t:String(o.t||'').trim()})).filter(o=>o.t);
-  const L=LO.map(o=>o.t),out=[];
+function parseList(txt){
+  const L=txt.replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean),out=[];
   for(let i=0;i<L.length;i++){
     const a=L[i].match(reAddr);if(!a)continue;
-    const sn=splitNum(a[2]);if(!sn)continue;
-    const e=Object.assign({units:1,cep:'',bairro:'',tag:''},sn);
+    const sn=splitNum(a[1]);if(!sn)continue;
+    const e=Object.assign({units:1,cep:'',bairro:'',tag:'',p:''},sn);
+    // P = nº da parada no app (quadradinho): antes do endereço ou na linha de cima
+    const pm=L[i].match(/^\s*(\d{1,3}|[-–—])\s+\S/)||(i>0&&L[i-1].match(/^\s*(\d{1,3}|[-–—])\s*$/));
+    if(pm)e.p=/^\d/.test(pm[1])?pm[1]:'–';
     const block=[L[i]];for(let j=i+1;j<L.length&&j<=i+7&&!reAddr.test(L[j]);j++)block.push(L[j]);
     const b=block.join('\n');
     const cep=b.match(/CEP\s*:?\s*(\d{5})\s*-?\s*(\d{3})/i)||b.match(/\b(\d{5})-(\d{3})\b/);if(cep)e.cep=cep[1]+cep[2];
     const bl=block.find(x=>/CEP/i.test(x));
     if(bl){const bb=bl.split(/,\s*CEP/i)[0];e.bairro=(bl===L[i]?(bb.split(',')[1]||''):bb).trim()}
-    const u=b.match(/Entrega\s+(\d{1,3})\s+unidade/i)||b.match(/(\d{1,3})\s+(?:unidades|pacotes|volumes)\b/i);if(u){e.units=+u[1];e.uOk=true}
-    // o OCR lê o # de "ETIQUETA #P-37" como &, % ou &4; por isso busca só o "P-37"
-    // reserva: número da linha ETIQUETA (o OCR troca o # por & ou %)
-    const t=b.match(/(?:^|[^A-Za-z])P\s*[-–—]\s*(\d{1,4})/);if(t)e.etq=t[1];
-    // número do círculo que saiu no texto: grudado antes da rua ou sozinho na linha de cima
-    let circ=(a[1].match(/(\d{1,4})/)||[])[1];
-    if(!circ&&i>0){const c=L[i-1].match(/^\D{0,3}(\d{1,4})\D{0,3}$/);if(c)circ=c[1]}
-    e.circTxt=circ||'';
-    e.box=streetBox(LO[i]);
-    e.tag=circ?'P-'+circ:e.etq?'P-'+e.etq:'';
+    const u=b.match(/Entrega\s+(\d{1,3})\s+unidade/i)||b.match(/(\d{1,3})\s+(?:unidades|pacotes|volumes)\b/i);if(u)e.units=+u[1];
+    const t=b.match(/ETIQUETA\s*[^A-Za-z\n]{0,4}([A-Z])\s*[-–.]\s*(\d{1,3}(?:\.\d)?)/i);if(t)e.tag=(t[1]+'-'+t[2]).toUpperCase();
+    if(e.tag){const tn=e.tag.match(/-(\d+)(\.\d+)?$/);if(tn)e.p=tn[2]?'–':tn[1]}   // #B-7 → P 7 (mais confiável que o quadradinho)
     if(/devolver|devolu[cç][aã]o/i.test(block.slice(0,3).join(' ')))continue;   // devolução não é entrega
     out.push(e);
   }
@@ -417,16 +380,15 @@ async function importEntries(groups,src){
   const city=$('#impCity').value.trim()||S.lastCity||'';
   if($('#impCity').value.trim())S.lastCity=$('#impCity').value.trim();
   if(Array.isArray(S.imported)||!S.imported)S.imported={};
-  const keyOf=e=>e.tag?'t:'+e.tag+'|'+norm(e.numero):'a:'+norm(e.rua)+'|'+norm(e.numero)+'|'+norm(e.bairro)+'|'+e.units;
+  const keyOf=e=>e.tag?'t:'+e.tag:'a:'+norm(e.rua)+'|'+norm(e.numero)+'|'+norm(e.bairro)+'|'+e.units;
   // em cada print a mesma parada pode aparecer 2x de verdade; entre prints é sobreposição
   const need={};
   for(const g of groups){const c={};g.forEach(e=>{const k=keyOf(e);c[k]=(c[k]||0)+1});for(const k in c)need[k]=Math.max(need[k]||0,c[k])}
   const list=[],seen={};
   for(const g of groups)for(const e of g){const k=keyOf(e);seen[k]=(seen[k]||0)+1;if(seen[k]<=need[k])list.push(e)}
-  // parada cortada no pé do print não mostra "Entrega N unidades": usa a quantidade lida em outro print
-  const best={};for(const g of groups)for(const e of g){if(!e.uOk)continue;const k=keyOf(e);best[k]=Math.max(best[k]||0,e.units)}
-  for(const e of list){const b=best[keyOf(e)];if(!e.uOk&&b){e.units=b;e.uOk=true}}
   let nS=0,nP=0,dup=0,noCity=0,total=0;const cache={},used={};
+  let cidLote='';{const cnt={};for(const e of list){if(!e.cep)continue;const v=cache[e.cep]||(cache[e.cep]=await viaCep(e.cep));if(v){const k=v.localidade+'/'+v.uf;cnt[k]=(cnt[k]||0)+1}}
+    cidLote=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||''}
   groups.forEach(g=>total+=g.length);
   dup=total-list.length;
   for(const e of list){
@@ -434,34 +396,38 @@ async function importEntries(groups,src){
     if((S.imported[key]||0)>=used[key]){dup++;continue}
     let cidade='',uf='',bairro=e.bairro;
     if(e.cep){const v=cache[e.cep]||(cache[e.cep]=await viaCep(e.cep));if(v){cidade=v.localidade;uf=v.uf;if(!bairro)bairro=v.bairro||''}}
-    if(!cidade){[cidade,uf='']=city.split('/').map(x=>x.trim());}
+    if(!cidade){[cidade,uf='']=(city||cidLote).split('/').map(x=>x.trim());}
     if(!cidade){noCity++;continue}
     const before=S.stops.length;
     const st=upsertStop({rua:e.rua,numero:e.numero,bairro,cidade,uf,cep:e.cep});
     if(S.stops.length>before)nS++;
-    if(e.tag){st.tags=st.tags||[];if(!st.tags.includes(e.tag))st.tags.push(e.tag)}
-    for(let k=1;k<=e.units;k++){S.pkgs.push({code:(e.tag?'#'+e.tag:'LISTA-'+st.id+'-'+Date.now().toString(36))+(e.units>1?'-'+k:''),stopId:st.id,compl:'',t:Date.now(),fonte:src});nP++}
+    for(let k=1;k<=e.units;k++){S.pkgs.push({code:(e.tag?'#'+e.tag:'LISTA-'+st.id+'-'+Date.now().toString(36))+(e.units>1?'-'+k:''),stopId:st.id,compl:'',t:Date.now(),fonte:src,p:e.p||''});nP++}
     S.imported[key]=used[key];
   }
   save();render();
   let m=`${list.length} paradas lidas: ${nS} endereços novos, ${nP} pacotes adicionados`;
   if(dup)m+=`, ${dup} repetidas ignoradas`;
   if(noCity)m+=`. ${noCity} sem CEP ficaram de fora: preencha a cidade e importe de novo`;
+  if(S.esperado){const nParadas=new Set(list.map(keyOf)).size;m+=`. O app de entregas diz ${S.esperado} paradas; li ${nParadas}`+(nParadas<S.esperado?' — confira se faltou alguma':'');S.esperado=0}
   $('#impMsg').textContent=m+'.';
   if(nP){beep(true);if(S.me&&S.me.manual)route();else getLoc(route)}
 }
 $('#impGo').onclick=()=>{const l=parseList($('#impTxt').value);if(!l.length){$('#impMsg').textContent='Não achei endereços. Cada linha deve começar com Rua, Av., Estrada, Rodovia…';return}importEntries([l],'texto').then(()=>$('#impTxt').value='')};
 $('#impShots').onchange=async e=>{
   const files=[...e.target.files];e.target.value='';if(!files.length)return;
-  const groups=[];
+  const groups=[];let esperado=0;
   for(let i=0;i<files.length;i++){
-    $('#impMsg').textContent=`Lendo print ${i+1} de ${files.length}…`;
     try{
-      const {cv,lines}=await ocrLines(files[i]),list=parseList(lines);
-      for(const e of list){const n=await readCircle(cv,e.box).catch(()=>'');if(n)e.tag='P-'+n}   // o número do círculo manda
-      groups.push(list);
+      const sl=await listSlices(files[i]);
+      for(let j=0;j<sl.length;j++){
+        $('#impMsg').textContent=`Lendo print ${i+1} de ${files.length}`+(sl.length>1?` · parte ${j+1} de ${sl.length}`:'')+'…';
+        const txt=await ocrCanvas(sl[j]);
+        const m=txt.match(/percurso\s+tem\s+(\d{1,3})\s+parad/i)||txt.match(/\d{1,3}\s+de\s+(\d{1,3})\s+paradas/i);if(m)esperado=Math.max(esperado,+m[1]);
+        groups.push(parseList(txt));
+      }
     }catch(err){}
   }
+  S.esperado=esperado;
   $('#ocrMsg').textContent='';
   if(!groups.some(g=>g.length)){$('#impMsg').textContent='Não consegui ler endereços nos prints. Tente prints sem zoom e com a lista bem visível.';return}
   await importEntries(groups,'print');
@@ -486,7 +452,7 @@ async function onScan(txt){
 function addCode(code,pre){
   if(!code)return;
   const ex=S.pkgs.find(p=>p.code===code);
-  if(ex){beep(false);const st=stopById(ex.stopId);toast(st?`Já bipado → endereço ${label(st)}`:'Já bipado (sem endereço)');return}
+  if(ex){beep(false);const st=stopById(ex.stopId);toast(st?`Já bipado → endereço #${st.id}`:'Já bipado (sem endereço)');return}
   beep(true);S.pkgs.push({code,stopId:null,compl:'',t:Date.now()});save();render();openSheet(code,pre);
 }
 
@@ -498,9 +464,9 @@ function openSheet(code,pre){
   if(!pre&&!cur.stopId&&cur.pre)pre=cur.pre;
   $('#shCode').textContent=code+(cur.foto?'  (foto: '+cur.foto+')':'');
   const last=stopById(S.lastStop);
-  $('#shSame').innerHTML=last?`<button class="pri" style="width:100%;margin-top:10px" id="shLast">Mesmo endereço do último: ${esc(label(last))} · ${esc(last.rua)}, ${esc(last.numero)}</button>`:'';
+  $('#shSame').innerHTML=last?`<button class="pri" style="width:100%;margin-top:10px" id="shLast">Mesmo endereço do último: #${last.id} · ${esc(last.rua)}, ${esc(last.numero)}</button>`:'';
   if(last)$('#shLast').onclick=()=>{assign(last.id);};
-  $('#shPick').innerHTML='<option value="">— novo endereço —</option>'+S.stops.slice().sort((a,b)=>a.id-b.id).map(s=>`<option value="${s.id}" ${s.id===cur.stopId?'selected':''}>${esc(label(s))} · ${esc(s.rua)}, ${esc(s.numero)} (${pkgsOf(s.id).length})</option>`).join('');
+  $('#shPick').innerHTML='<option value="">— novo endereço —</option>'+S.stops.slice().sort((a,b)=>a.id-b.id).map(s=>`<option value="${s.id}" ${s.id===cur.stopId?'selected':''}>#${s.id} · ${esc(s.rua)}, ${esc(s.numero)} (${pkgsOf(s.id).length})</option>`).join('');
   ['fCep','fNum','fRua','fBai'].forEach(i=>$('#'+i).value='');
   $('#fCid').value=S.lastCity||'';$('#fComp').value=cur.compl||'';
   $('#shNew').classList.toggle('hide',!!cur.stopId);
@@ -511,7 +477,7 @@ function openSheet(code,pre){
     if(pre.cep){$('#fCep').value=pre.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2');fillCep(pre.cep,!!pre.rua)}
     const k=norm(pre.rua)+'|'+norm(pre.numero);
     const m=pre.rua&&pre.numero&&S.stops.find(s=>(norm(s.rua)+'|'+norm(s.numero))===k);
-    if(m){$('#shPick').value=m.id;$('#shNew').classList.add('hide');toast(`Mesmo endereço do ${label(m)}`)}
+    if(m){$('#shPick').value=m.id;$('#shNew').classList.add('hide');toast(`Mesmo endereço do #${m.id}`)}
   }
 }
 async function fillCep(c,keepRua){
@@ -604,6 +570,12 @@ function renumber(){
 
 /* ---------- Tela ---------- */
 let filter='all';
+/* P da parada no app de entregas: "P 7 (1) · P 10 (1) · P 11 (5)" */
+function pList(p){
+  const c={};p.forEach(x=>{if(x.p)c[x.p]=(c[x.p]||0)+1});
+  const k=Object.keys(c).sort((a,b)=>(a==='–')-(b==='–')||a-b);
+  return k.map(x=>`<span class="ptag">P-${esc(x)}${k.length>1||c[x]>1?` <small>(${c[x]})</small>`:''}</span>`).join('');
+}
 function wazeUrl(s){return s.prec==='casa'?`https://waze.com/ul?ll=${s.lat},${s.lon}&navigate=yes`:`https://waze.com/ul?q=${encodeURIComponent(addrStr(s))}&navigate=yes`}
 function render(){showStart();
   const used=S.stops.filter(s=>pkgsOf(s.id).length);
@@ -620,9 +592,10 @@ function render(){showStart();
     if(!show)return'';
     const warn=s.prec==='casa'?'':s.prec==null?'<span class="badge w">localizando…</span>':s.prec==='falhou'?'<span class="badge w">sem GPS do endereço</span>':'<span class="badge w">posição aproximada</span>';
     return `<div class="card stop ${p.length>1?'multi':''} ${s.done?'done':''}">
-      ${idBox(s)}
+      <div class="id"><small>ID</small>${s.id}</div>
       <div><div class="sub">Parada ${n}${km!=null?` · ${km.toFixed(1)} km`:''}</div>
       <div class="addr">${esc(s.rua)}, ${esc(s.numero)}</div>
+      ${pList(p)?`<div class="pp">${pList(p)}</div>`:''}
       <div class="sub">${esc(s.bairro)}${s.bairro?' · ':''}${esc(s.cidade)}${s.cep?' · '+esc(s.cep):''}</div>
       <div style="margin-top:4px"><span class="badge">${p.length} pacote${p.length>1?'s':''}</span> ${warn}</div>
       <div class="codes">${p.map(x=>`<button class="code" data-c="${esc(x.code)}">${esc(x.code)}${x.compl?' · '+esc(x.compl):''}</button>`).join('')}</div>
@@ -654,7 +627,7 @@ $('#bStart').onclick=setStartText;
 $('#startTxt').onkeydown=e=>{if(e.key==='Enter')setStartText()};
 $('#bRenum').onclick=renumber;
 $('#bCopy').onclick=async()=>{
-  const t=S.order.map(id=>stopById(id)).filter(Boolean).map((s,i)=>`${i+1}. [${label(s)}] ${addrStr(s)} — ${pkgsOf(s.id).length} pct: ${pkgsOf(s.id).map(p=>p.code).join(', ')}`).join('\n');
+  const t=S.order.map(id=>stopById(id)).filter(Boolean).map((s,i)=>`${i+1}. [ID ${s.id}]${(()=>{const q=[...new Set(pkgsOf(s.id).map(x=>x.p).filter(Boolean))];return q.length?' ['+q.map(x=>'P-'+x).join(', ')+']':''})()} ${addrStr(s)} — ${pkgsOf(s.id).length} pct: ${pkgsOf(s.id).map(p=>p.code).join(', ')}`).join('\n');
   try{await navigator.clipboard.writeText(t);toast('Lista copiada')}catch(e){toast('Não deu para copiar')}
 };
 $('#bReset').onclick=()=>{if(confirm('Apagar todos os pacotes e endereços?')){S={stops:[],pkgs:[],order:[],nextId:1,me:S.me,lastStop:null,lastCity:S.lastCity,imported:{}};save();render()}};
